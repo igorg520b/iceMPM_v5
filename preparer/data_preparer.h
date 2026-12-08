@@ -74,6 +74,17 @@ public:
                                 const std::string& windCacheFile,
                                 const std::function<bool(int,int)>& progressFn = {});
 
+    struct RegionForcingExportResult {
+        int framesWritten = 0;
+        int framesWithoutCurrent = 0;   // frames outside GLO12 time coverage (current columns are nan)
+        size_t regionCells = 0;
+    };
+
+    // Writes one CSV row per CARRA1 frame: mean temperature, wind/current speed and drag over the non-land
+    // AnalysisRegionMask cells. Reads source files directly (no cache needed); throws on failure.
+    RegionForcingExportResult ExportRegionForcingCSV(const std::string& csvPath,
+                                                      const std::function<bool(int,int)>& progressFn = {});
+
 private:
     HostSideData& hsd;
 

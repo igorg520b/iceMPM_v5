@@ -72,3 +72,6 @@ _paper/
 # 100+ MB at full resolution -- exceeds GitHub's file size limit, regenerate locally
 # instead of tracking)
 _python_code/graticule/nares_intro_graticule.png
+
+# Zipped copy of the paper (large)
+_paper.zip

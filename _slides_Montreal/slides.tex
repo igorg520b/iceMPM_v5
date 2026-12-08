@@ -1,0 +1,809 @@
+% Material Point Method for Modelling Sea Ice Breakup
+% Sea Ice Modeling Working Group meeting, Montreal, 16 Dec 2026 -- 30 min slot (20 min talk)
+%
+% Build:  ./build.sh      -> slides.pdf, speech.pdf, speech.md
+% Speech text lives in \note{...} at the end of each frame.
+% Every slide is laid out on a "canvas": coordinates are mm from the top-left corner of the
+% 160 x 90 mm page, so image sizes are explicit. Figures made for the slides: make_figures.py
+\documentclass[t,aspectratio=169,11pt]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[scaled=.92]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{booktabs}
+\usepackage{array}
+\graphicspath{{figures/}}
+
+% ---------- colours ----------
+\definecolor{navy}{HTML}{1F3A5F}
+\definecolor{teal}{HTML}{2A7F8E}
+\definecolor{accent}{HTML}{C8553D}
+\definecolor{lightgrey}{HTML}{F1F4F8}
+\definecolor{midgrey}{HTML}{6B7785}
+\definecolor{beige}{HTML}{F5EEDC}
+\definecolor{land}{HTML}{8A6A45}
+\definecolor{segwater}{HTML}{0B6AA2}
+\definecolor{segsub}{HTML}{D9B62E}
+\definecolor{segline}{HTML}{C8102E}
+
+% ---------- theme ----------
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=7mm,text margin right=7mm}
+\setbeamercolor{itemize item}{fg=teal}
+\setbeamertemplate{itemize items}[circle]
+% frame title: full-width beige band at the very top of the page, black outline
+\newlength{\titlebandh}\setlength{\titlebandh}{8mm}
+\setbeamertemplate{frametitle}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[beige] (current page.north west) rectangle ([yshift=-\titlebandh]current page.north east);
+    \draw[black,line width=0.5pt] ([yshift=-0.25pt]current page.north west) rectangle ([yshift=-\titlebandh]current page.north east);
+    \node[anchor=west,inner sep=0pt,font=\fontfamily{ptm}\fontsize{12}{14}\selectfont\bfseries,text=black]
+      at ([xshift=7mm,yshift=-0.5\titlebandh]current page.north west) {\insertframetitle};
+    \node[anchor=east,inner sep=0pt,font=\fontsize{7}{8}\selectfont,text=midgrey]
+      at ([xshift=-5mm,yshift=-0.5\titlebandh]current page.north east) {\insertframenumber};
+  \end{tikzpicture}}
+\setbeamertemplate{footline}{}
+\setbeamertemplate{note page}[plain]
+\setlength{\leftmargini}{4mm}
+
+% ---------- canvas: (x,y) in mm from the top-left corner of the page ----------
+\newenvironment{canvas}{\begin{tikzpicture}[remember picture,overlay,shift={(current page.north west)},x=1mm,y=-1mm]}{\end{tikzpicture}}
+% \im{x}{y}{includegraphics options}{file}
+\newcommand{\im}[4]{\node[anchor=north west,inner sep=0pt] at (#1,#2) {\includegraphics[#3]{#4}};}
+% \tx{x}{y}{width}{text}
+\newcommand{\tx}[4]{\node[anchor=north west,inner sep=0pt,text width=#3mm,align=left] at (#1,#2) {\hyphenpenalty=10000\exhyphenpenalty=10000 #4};}
+% \lab{x}{y}{text}: label on top of an image
+\newcommand{\lab}[3]{\node[anchor=north west,fill=white,fill opacity=0.88,text opacity=1,inner sep=1.6pt,font=\small\bfseries] at (#1,#2) {#3};}
+\newcommand{\hl}[1]{{\color{accent}\bfseries #1}}
+\newcommand{\hd}[1]{{\color{navy}\bfseries #1}}
+\newcommand{\sm}[1]{{\fontsize{8}{9.6}\selectfont\color{midgrey}#1}}
+\newcommand{\mb}[3]{\parbox[t][34mm][t]{39.5mm}{\raggedright\hyphenpenalty=10000 \hd{#1}\\ \sm{#2}\\[3mm] #3}}
+\newcommand{\dotc}[1]{\tikz[baseline=-0.6ex]\fill[#1] (0,0) circle[radius=1.1mm];}
+
+\begin{document}
+\hyphenpenalty=10000 \exhyphenpenalty=10000
+
+% ======================================================================
+\begin{frame}[plain]
+%% speech-title: Title
+\begin{canvas}
+\im{102.2}{0}{height=90mm}{jun10_sat.jpg}
+\tx{9}{20}{86}{\fontsize{19}{24}\selectfont\bfseries\color{navy}Material Point Method for Modelling Sea Ice Breakup}
+\tx{9}{50}{86}{\large Igor Gribanov, Takuji Waseda\\[1.5mm]
+  \normalsize Graduate School of Frontier Sciences\\ The University of Tokyo}
+\tx{9}{76}{86}{\small\color{midgrey}Sea Ice Modeling Working Group Meeting\\ Montr\'eal, December 16, 2026}
+\end{canvas}
+\note{%
+\textbf{[0:20]} Thank you. My name is Igor Gribanov, and this is joint work with Professor Takuji Waseda at the University of Tokyo. I will talk about the material point method, and about how we use it to model the breakup of landfast sea ice in Nares Strait.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Nares Strait}
+\begin{canvas}
+\im{5}{10.5}{height=77mm}{Nares_strait.pdf}
+% text block is centred vertically on the map (map spans y = 12.7..84.5 mm)
+\node[anchor=west,inner sep=0pt,text width=58mm,align=left] at (96,48.6) {\hyphenpenalty=10000\exhyphenpenalty=10000 \small
+  Between Ellesmere Island and Greenland.\\[5mm]
+  \hd{Goal}\\[1mm] Hindcast the seasonal breakup of the landfast ice in 2024.\\[5mm]
+  \hd{Observed breakup}\\[1mm] June 10, 2024\\ (first cracks on June 8)\\[5mm]
+  \hd{Simulation}\\[1mm] Starts June 6, 2024,\\ runs for 12.5 days.};
+\end{canvas}
+\note{%
+\textbf{[0:40]} Nares Strait lies between Ellesmere Island and Greenland, and connects the Lincoln Sea to Baffin Bay. For most of the winter the ice in the strait does not move. It is landfast, held in place behind ice arches. In early summer this sheet breaks up, and the ice is flushed south. Our goal is to hindcast this breakup for 2024. In the satellite images the first cracks appear on June 8, and the sheet breaks up on June 10. The simulation starts four days earlier, on June 6, and covers twelve and a half days. The black box on the map is Kennedy Channel, where the breakup that I will show begins.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{June 2024}
+\begin{canvas}
+\im{6}{10.5}{height=73mm}{jun06_sat.jpg}
+\im{56.5}{10.5}{height=73mm}{jun10_sat.jpg}
+\im{107}{10.5}{height=73mm}{jun18_sat.jpg}
+\lab{7}{11.5}{June 6}
+\lab{57.5}{11.5}{June 10}
+\lab{108}{11.5}{June 18}
+\tx{6}{85}{148}{\sm{Sentinel-2 images, Copernicus}}
+\end{canvas}
+\note{%
+\textbf{[0:45]} These are three Sentinel-2 images of the strait in June 2024. On June 6 the ice is a single sheet, with no visible cracks. On June 10 the sheet fails: within a few hours, cracks run through Kennedy Channel and into Kane Basin. By June 18 the ice is a field of floes. So in twelve days, the same material goes from a solid plate to something that moves like a granular medium. This transition is what we want to model: when the ice breaks, where the cracks go, and how the broken ice moves afterwards.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}[plain]
+%% speech-title: Franklin Island, June 13, 2025 (full-screen image)
+\begin{canvas}
+\im{0}{0}{width=160mm,height=90mm}{FranklinIsland_Jun13_2025.png}
+\node[anchor=north west,fill=white,fill opacity=0.88,text opacity=1,inner sep=2.2pt,font=\small] at (2.5,2.5)
+  {\textbf{Franklin Island, Kennedy Channel}\ \ June 13, 2025\ \ {\color{midgrey}Sentinel-2}};
+\end{canvas}
+\note{%
+\textbf{[0:50]} Before I explain the method, let us look at the ice itself. This is a Sentinel-2 image near Franklin Island in Kennedy Channel, on June 13, 2025. The frame is about twenty-seven kilometres across. Most of the area is solid floes, several kilometres in size. Between them, where the cracks formed, there are fragments that are about an order of magnitude smaller. And between those fragments there is material that we cannot resolve at all with ten-metre pixels.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}[plain]
+%% speech-title: Segmented image (full-screen image)
+\begin{canvas}
+\im{0}{0}{width=160mm,height=90mm}{FranklinIsland_segmented.png}
+\node[anchor=north west,fill=white,fill opacity=0.9,text opacity=1,inner sep=2.4pt,font=\small,align=left] at (2.5,2.5)
+  {\tikz[baseline=-0.6ex]\draw[segline,line width=1.2pt] (0,0)--(3.2mm,0);\ \ solid floes (outlined)\\[0.6mm]
+   \tikz[baseline=-0.6ex]\fill[segsub] (0,-1.1mm) rectangle (3.2mm,1.1mm);\ \ sub-pixel fragments\\[0.6mm]
+   \tikz[baseline=-0.6ex]\fill[segwater] (0,-1.1mm) rectangle (3.2mm,1.1mm);\ \ open water};
+\node[anchor=south,fill=white,fill opacity=0.85,text opacity=1,inner sep=2.4mm,font=\small,align=center] at (80,86)
+  {There is a question of method selection: a method that can reproduce both solids and granular materials.};
+\end{canvas}
+\note{%
+\textbf{[0:45]} Here is the same image after segmentation. The red outlines are the floes. Blue is open water. Yellow is the area where ice is present, but no individual pieces can be resolved; it is below the pixel size. Physically, the yellow material is probably an aggregate of quite solid pieces, one to five metres in size. But a simulation at this scale cannot treat it as a solid. From the point of view of the model, it is a granular material. So we need two kinds of material, solid and granular, and we need a rule that turns the first into the second.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Material Points}
+\begin{canvas}
+\im{5}{10.5}{width=77mm}{fig_points.pdf}
+\tx{88}{11.5}{67}{%
+  The ice is represented by material points, each covering about 500\,m$^2$. Open water has no points.\\[3.5mm]
+  Each point stores its mass, velocity, thickness, temperature history and deformation.\\[3.5mm]
+  A point is in one of two states:
+  \begin{itemize}\setlength{\itemsep}{2mm}
+  \item[\dotc{navy}] \textbf{solid}: deforms elastically, as in continuum mechanics (strains below 0.1\,\%), and can fracture;
+  \item[\dotc{accent}] \textbf{granular}: crushed ice that yields plastically.
+  \end{itemize}}
+\end{canvas}
+\note{%
+\textbf{[1:15]} This is the idea of the material point method. The ice is represented by points, and each point is a sample of the material. In our runs the grid cell is fifty metres, with five points per cell on average, so one point stands for about five hundred square metres of ice. A point is not a floe, and it is not a grain. It carries mass, velocity, thickness, its temperature history and its deformation. And it carries a state. The blue points are solid ice. This is practically a linear elastic material: the strains stay below one tenth of a percent, until the point fractures. The red points are granular material: it cannot carry tension, and it yields under shear and under pressure. Where there is open water, there are simply no points.
+
+A floe is then just a connected group of solid points. Nobody defines its shape. When a crack forms, the points along it change their state from solid to granular. This change happens once, and it is permanent.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{MPM for Snow}
+\begin{canvas}
+\im{20}{11}{width=120mm}{frozen_snow.png}
+\tx{20}{67.5}{120}{\small MPM was used to simulate snow in the film \emph{Frozen}. Snow deforms plastically and becomes stiffer as it is compressed. For sea ice we use a different constitutive law, but the method handles both solid and granular states.}
+\tx{20}{83}{120}{\sm{Image: \emph{Frozen} (Disney, 2013). Snow model: Stomakhin et al., SIGGRAPH 2013.}}
+\end{canvas}
+\note{%
+\textbf{[0:30]} A short detour. The material point method is well known in computer graphics. It was used for the snow in the film Frozen. Snow is a good example: it deforms plastically, and it becomes stiffer as it is compressed, so it can behave like powder or like a solid. For sea ice we use a different constitutive law, but the method itself handles both kinds of behaviour, the solid and the granular.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{MPM Time Step}
+\begin{canvas}
+\input{figures/mpm_points.tex}
+\tikzset{gridl/.style={midgrey!55,line width=0.3pt},vel/.style={-{Stealth[length=1.6mm]},line width=0.9pt},
+  pt/.style={radius=0.33mm},nd/.style={radius=1.25mm},
+  sq/.style={fill=teal!13,draw=teal,line width=0.7pt,dash pattern=on 1.4pt off 1pt}}
+% --- panel 1: points to grid. Points within 1.5 cells of the centre node contribute to it
+\begin{scope}[shift={(6,56)},x=11mm,y=11mm]
+  \fill[white] (0,0) rectangle (4,4);
+  \path[sq] (0.5,0.5) rectangle (3.5,3.5);
+  \draw[gridl,step=1] (0,0) grid (4,4);
+  \foreach \x/\y in \ptsOut {\fill[navy] (\x,\y) circle[pt];}
+  \foreach \x/\y in \ptsIn {\fill[accent] (\x,\y) circle[pt];}
+  \fill[teal] (2,2) circle[nd];
+\end{scope}
+% --- panel 2: grid update
+\begin{scope}[shift={(58.5,56)},x=11mm,y=11mm]
+  \fill[land!35] (-0.25,0) rectangle (0.25,4);
+  \draw[gridl,step=1] (0,0) grid (4,4);
+  \foreach \x/\y in \ptsOut {\fill[midgrey!45] (\x,\y) circle[pt];}
+  \foreach \x/\y in \ptsIn {\fill[midgrey!45] (\x,\y) circle[pt];}
+  \foreach \j in {0,1,2,3,4} {\fill[land] (-0.11,\j-0.11) rectangle (0.11,\j+0.11);}
+  \foreach \i in {1,2,3,4} \foreach \j in {0,1,2,3,4} {\draw[vel,teal] (\i,\j)--++(0.42,-0.16); \fill[teal] (\i,\j) circle[radius=0.9mm];}
+  \draw[-{Stealth[length=2.4mm]},line width=1.6pt,accent] (1.15,3.5)--(2.3,3.5) node[right,font=\small,text=accent,fill=white,inner sep=1pt,xshift=1pt] {wind};
+  \draw[-{Stealth[length=2.4mm]},line width=1.6pt,navy] (1.15,0.5)--(2.3,0.5) node[right,font=\small,text=navy,fill=white,inner sep=1pt,xshift=1pt] {current};
+  \node[font=\small,text=land,anchor=south west,inner sep=1pt] at (-0.25,4.03) {land};
+\end{scope}
+% --- panel 3: grid to points. One point reads from the nine nodes within 1.5 cells
+\begin{scope}[shift={(111,56)},x=11mm,y=11mm]
+  \pgfmathtruncatemacro{\ci}{round(\ptOneX)}
+  \pgfmathtruncatemacro{\cj}{round(\ptOneY)}
+  \begin{scope}
+    \clip (0,0) rectangle (4,4);
+    \path[sq] (\ptOneX-1.5,\ptOneY-1.5) rectangle (\ptOneX+1.5,\ptOneY+1.5);
+  \end{scope}
+  \draw[gridl,step=1] (0,0) grid (4,4);
+  \foreach \x/\y in \ptsRest {\fill[navy] (\x,\y) circle[pt];}
+  \foreach \di in {-1,0,1} \foreach \dj in {-1,0,1} {\draw[vel,teal] (\ci+\di,\cj+\dj)--++(0.42,-0.16); \fill[teal] (\ci+\di,\cj+\dj) circle[nd];}
+  \draw[vel,accent,line width=1.1pt] (\ptOneX,\ptOneY)--++(0.42,-0.16);
+  \fill[accent] (\ptOneX,\ptOneY) circle[radius=0.75mm];
+\end{scope}
+\tx{6}{58}{46}{\hd{1. Points to grid}\\[0.3mm] \small points in the square contribute to the node}
+\tx{58.5}{58}{46}{\hd{2. Grid update}\\[0.3mm] \small momentum equation; wind and current drag; land}
+\tx{111}{58}{46}{\hd{3. Grid to points}\\[0.3mm] \small a point takes its new velocity from the nine nodes around it}
+\node[anchor=north west,fill=beige,draw=black,line width=0.5pt,rounded corners=1.5pt,inner sep=2.2mm,text width=144.6mm,align=left] at (6,74.3)
+  {Points interact only through the grid. No contact detection, no collisions.\\[0.5mm]
+   {\small\color{midgrey}Similar to FEM, where the points carry the elements' information.}};
+\end{canvas}
+\note{%
+\textbf{[1:25]} How do the points move? One time step has three parts. First, points to grid. Look at one node, the large dot in the first panel. All points inside the square around it, shown in red, contribute to this node: they give it their mass, their momentum, and the force from their internal stress. This is done for every node.
+
+Second, on the grid, we solve the momentum equation. Here we add the wind drag and the current drag, and we set the velocity to zero on land nodes. This part looks like an ordinary grid-based model.
+
+Third, grid to points. Now look at one point, the red one in the third panel. It takes its new velocity from the nine nodes around it. The point moves, and its deformation is updated. From the deformation we compute the stress, and we check the point for fracture and for yield. Then the grid is reset, and the cycle repeats.
+
+One thing is important. The points never interact with each other directly. There is no contact detection and there are no collisions between points. All interaction goes through the grid. So although the method uses particles, it is a continuum method, and it is not a discrete element method. It is closer to the finite element method: the grid plays the role of the mesh, but the information that elements would hold is carried by the points. Because the points carry all of their history, nothing is diffused by advection, and there is no mesh that can distort.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Setup}
+\begin{canvas}
+\im{4}{13}{width=101mm}{simulation_regions_marked.jpg}
+\node[anchor=north west,inner sep=0pt,draw=white,line width=1pt] at (72,48) {\includegraphics[width=31mm]{actual_point_placement.png}};
+\node[anchor=north west,fill=white,fill opacity=0.88,text opacity=1,inner sep=1.2pt,font=\fontsize{6.5}{7.5}\selectfont,text width=29.5mm,align=left] at (72.6,48.6) {Material points (left) and 50\,m image pixels (right)};
+\tx{4}{80.5}{101}{\sm{Ice (white), water (black), land (brown), open boundary (green), Kennedy Channel region (red)}}
+\tx{110}{13}{46}{%
+  \hd{Initial ice}\\ Sentinel-2, June 6, 2024\\[3mm]
+  \hd{Resolution}\\ 50\,m cells\\ 82 million points\\[3mm]
+  \hd{Thickness}\\ Initial value for each point from GLO12; no melting\\[3mm]
+  \hd{Temperature profile}\\ From a separate thermal simulation, discussed later\\[3mm]
+  \hd{Duration}\\ 12.5 days}
+\end{canvas}
+\note{%
+\textbf{[0:50]} This is the setup. The initial ice extent comes from the Sentinel-2 image of June 6, 2024. Each pixel of the image becomes one grid cell. The cells are fifty metres, and there are 82 million points. The ice thickness, the currents and the tide come from the GLO12 ocean analysis, at one twelfth of a degree. The wind and the surface temperature come from CARRA, at two and a half kilometres. Melting is not modelled, so each point keeps the thickness it gets from GLO12 at the start. The temperature inside the ice comes from a separate thermal simulation, spun up from May 1, which I will describe shortly. Then the simulation runs for twelve and a half days, with fixed parameters and with no further observations. The red polygon is the Kennedy Channel region that I will use later for the diagnostics.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Intact Ice}
+\begin{canvas}
+\im{5}{11}{width=150mm}{fracture_envelope_mpl.pdf}
+\tx{9}{68}{142}{%
+  While the stress stays inside the envelope, the ice responds elastically. When the stress reaches the envelope, the point fractures and becomes granular.\\[2.5mm]
+  The tensile, shear and compressive limits scale with the local flexural strength.}
+\end{canvas}
+\note{%
+\textbf{[1:00]} Solid ice stays elastic as long as its stress is inside this envelope. The horizontal axis is pressure, and the vertical axis is the deviatoric, or shear, stress. The envelope has a tensile limit on the left, a shear limit at the top, and a compressive limit on the right. All three scale with the flexural strength of that particular point. So as the ice warms, the envelope shrinks. I will show in a few slides where this strength comes from.
+
+Two factors, one for tension and one for shear, were calibrated so that the ice holds until June 10. Their ratio is consistent with the ranges reported by Timco and Weeks. And the tensile strength that we obtain, about sixty kilopascals, is close to what the size-effect law of Dempsey gives for a specimen of fifty metres. When the stress reaches the envelope, the point fractures.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Fractured Ice}
+\begin{canvas}
+\im{5}{11}{width=150mm}{yield_surface_mpl.pdf}
+\tx{9}{64}{142}{%
+  Drucker--Prager yield surface: friction, no tension, crushing under high pressure.\\[2.5mm]
+  Cohesion $c_f$ decreases with accumulated shear: \hl{a fresh crack becomes rubble.}}
+\end{canvas}
+\note{%
+\textbf{[0:50]} A fractured point follows a different rule: a Drucker--Prager yield surface. The material carries no tension. Its shear resistance is proportional to pressure, like friction. And under high pressure it crushes, which is our representation of ridging. The curves show how the cohesion decreases as shear accumulates. A fresh crack still has some strength. After some sliding, the material becomes loose rubble. With these parameters the model produces discrete cracks, as we see in the satellite images, and not a wide zone of slush.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Surface Temperature}
+\begin{canvas}
+\im{4}{10.5}{height=77mm}{temperature.pdf}
+\tx{62}{12}{92}{\hd{Heat conduction in each ice column}\\[1.5mm]
+  \hspace*{4mm}$\displaystyle \frac{\partial T}{\partial t} = \kappa\,\frac{\partial^2 T}{\partial z^2}, \quad 0<z<H$\\[2.5mm]
+  \hspace*{4mm}$T(0,t) = T_{\mathrm s}(t), \quad T(H,t) = T_{\mathrm b} = -1.8\,^\circ\mathrm{C}$}
+\tx{62}{40}{92}{\hd{Vertical profile}\\[1mm] \small linear part plus three sine modes that carry the lag\\[1.5mm]
+  \normalsize\hspace*{4mm}$\displaystyle T(z,t) = T_{\mathrm s} + (T_{\mathrm b}-T_{\mathrm s})\frac{z}{H} + \sum_{n=1}^{3} A_n(t)\sin\frac{n\pi z}{H}$}
+\tx{62}{67}{92}{\small Each amplitude $A_n$ relaxes with time scale $\tau_n = H^2/(\kappa\pi^2 n^2)$ and is updated exactly every 3\,h. Thin ice follows the surface; thick ice lags by weeks.}
+\tx{62}{83}{92}{\sm{Map: CARRA surface temperature $T_{\mathrm s}$, June 6, 2024.}}
+\end{canvas}
+\note{%
+\textbf{[0:50]} Now, where does the strength come from? It depends on the temperature inside the ice. The input is only the surface temperature from the CARRA reanalysis. The map shows it on June 6: the ice in Kane Basin is still cold, while the channels are already close to melting. Below the surface we have no data, so we reconstruct the temperature. Each ice column is treated separately, with one-dimensional heat conduction. The top follows the CARRA surface temperature, and the bottom stays at the temperature of the ocean. We do not solve this equation on a vertical grid. The profile is written as a straight line between the two boundary values, plus three sine modes, which carry the lag of the interior behind the surface. Each mode has an exact update over the three-hour forcing interval, so the cost is very small. For thin ice the lag disappears within a day. For thick ice it lasts for weeks.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Temperature Profile}
+\begin{canvas}
+\im{4}{11}{width=96mm}{fig_temperature_profile.pdf}
+\tx{106}{15}{49}{%
+  Ice 3\,m thick, at 80$^\circ$N, 69$^\circ$W.\\[4mm]
+  The surface warms first.\\[4mm]
+  \hl{The interior stays cold for weeks.}\\[4mm]
+  The bottom stays at $-1.8\,^\circ$C.}
+\tx{106}{78}{49}{\sm{One-dimensional heat conduction in each ice column}}
+\end{canvas}
+\note{%
+\textbf{[0:35]} This is the temperature inside the ice, for a column three metres thick, at four dates. The temperature profile comes from a one-dimensional heat conduction model, which we solve for every point. The bottom of the ice stays at the temperature of the ocean. On May 1 the surface is cold. By June 1 the surface has warmed, but the middle of the ice is still cold: the interior lags behind the surface by weeks. By June 10, the day of the breakup, most of the column is close to the melting point.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Ice Strength}
+\begin{canvas}
+\im{4}{12}{width=86mm}{fig_strength_vs_temperature.pdf}
+\tx{95}{12}{60}{%
+  \small Brine volume \sm{Frankenstein \& Garner (1967)}\\[1mm]
+  \hspace*{2mm}$\displaystyle v_{\mathrm b} = S\left(\frac{49.185}{|T|} + 0.532\right)\times 10^{-3}$\\[3mm]
+  Flexural strength \sm{Timco \& O'Brien (1994)}\\[1mm]
+  \hspace*{2mm}$\displaystyle \sigma_{\mathrm f} = 1.76\; e^{-5.88\sqrt{v_{\mathrm b}}}\ \ \text{MPa}$\\[3mm]
+  Average over depth\\[1mm]
+  \hspace*{2mm}$\displaystyle \bar\sigma_{\mathrm f} = \frac{1}{N}\sum_{k=1}^{N}\sigma_{\mathrm f}\big(T(z_k)\big)$\\[5mm]
+  \normalsize\hl{In the model, this curve is part of the fracture \mbox{criterion}.}}
+\tx{95}{80}{60}{\sm{$T$ in $^\circ$C, salinity $S = 6$ ppt, $N = 8$ layers.}}
+\end{canvas}
+\note{%
+\textbf{[1:10]} I would like to stay on this point for a moment. There is a large body of experimental work on the strength of sea ice: flexural, tensile and shear strength, and how they depend on temperature, salinity, brine volume, grain size and specimen size. We use two of these relations. The first gives the brine volume from temperature and salinity, after Frankenstein and Garner. The second gives the flexural strength from the brine volume, after Timco and O'Brien. The plot combines the two and draws them against temperature. As the ice approaches the melting point, its strength drops several times. We evaluate this at eight levels in the ice and average over the depth, which gives one number for each material point.
+
+We do not want to discard this knowledge. In our model, this curve is part of the fracture criterion. Each piece of ice has its own temperature, and so it has its own strength. I should be clear about one thing. The dependence on temperature comes from measurements. But laboratory specimens are small, so the absolute level of strength at the fifty-metre scale is set by the two calibrated factors that I mentioned earlier.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Thermal Weakening}
+\begin{canvas}
+\im{4}{11.5}{width=102mm}{fig_strength_vs_time.pdf}
+\tikzset{cbox/.style={anchor=north west,fill=lightgrey,draw=midgrey!50,rounded corners=1.5pt,inner sep=1.8mm,text width=40mm,align=center,minimum height=10.5mm,font=\small}}
+\node[cbox] (a) at (111,12) {Surface temperature\\ {\color{midgrey}CARRA reanalysis}};
+\node[cbox] (b) at (111,28) {Temperature profile\\ {\color{midgrey}heat conduction in each column}};
+\node[cbox] (c) at (111,44) {Brine volume};
+\node[cbox,fill=beige,draw=black] (d) at (111,60) {\textbf{Flexural strength}\\ averaged over depth};
+\foreach \p/\q in {a/b,b/c,c/d} {\draw[-{Stealth[length=2.2mm]},line width=1pt,midgrey] (\p.south)--(\q.north);}
+\tx{111}{77}{44}{\small Plot evaluated at\\ \textbf{80$^\circ$N, 69$^\circ$W}}
+\end{canvas}
+\note{%
+\textbf{[0:50]} The plot shows the result at one location, eighty degrees north and sixty-nine degrees west, for thin ice and for thick ice. From early May to the middle of June, the strength falls from about five hundred kilopascals to about one hundred. Thin ice follows the surface temperature within about a day. Thick ice lags behind by weeks. So at the same moment, different parts of the ice cover have different strength. The dashed line is the day of the observed breakup.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Forcing}
+\begin{canvas}
+\im{3.5}{17}{width=75.5mm}{wind.pdf}
+\im{81}{17}{width=75.5mm}{ocean.pdf}
+\tx{3.5}{69}{75.5}{\hd{Wind} at 10 m, CARRA}
+\tx{81}{69}{75.5}{\hd{Ocean current} with tide, GLO12}
+\tx{3.5}{80}{150}{\sm{June 10, 2024, 00:00 UTC}}
+\end{canvas}
+\note{%
+\textbf{[0:35]} This is the forcing on June 10. The wind is channelled by the terrain, and it reaches twenty to twenty-five metres per second. The current is dominated by the semidiurnal tide, so it reverses about every twelve hours. Please note that the ocean product is coarse compared with the width of the channel. I will return to this point at the end.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{June 8}
+\begin{canvas}
+\im{4}{10.5}{height=77mm}{jun08_sim.jpg}
+\im{56}{10.5}{height=77mm}{jun08_sat.jpg}
+\lab{5}{11.5}{Simulation}
+\lab{57}{11.5}{Sentinel-2}
+\tx{110.5}{14}{45}{%
+  First cracks near Franklin Island and Crozier Island.\\[4mm]
+  No motion yet.\\[10mm]
+  \small\color{midgrey}Simulation:\\ white: intact ice\\ grey: fractured ice\\ black: water}
+\end{canvas}
+\note{%
+\textbf{[0:40]} Now the results. The simulation is on the left and the satellite image is on the right. In the simulation, white is intact ice, grey is fractured ice, and black is water. June 8 is the first day when a crack is visible in the satellite image. It is near Franklin Island and Crozier Island. The simulation has fractured zones near the same islands. Apart from that, nothing moves. There is one difference: in the south, near Smith Sound, a piece breaks off too early in the simulation.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{June 10}
+\begin{canvas}
+\im{4}{10.5}{height=77mm}{jun10_sim.jpg}
+\im{56}{10.5}{height=77mm}{jun10_sat.jpg}
+\lab{5}{11.5}{Simulation}
+\lab{57}{11.5}{Sentinel-2}
+\tx{110.5}{14}{45}{%
+  \hl{The sheet fails within a few hours.}\\[4mm]
+  Cracks through Kennedy Channel and into Kane Basin.\\[4mm]
+  The ice farther north stays intact.}
+\end{canvas}
+\note{%
+\textbf{[0:45]} June 10, late in the evening. The sheet fails over a large area within a few hours, in the simulation and in the observation. There is a dense network of cracks through Kennedy Channel and into Kane Basin, and the ice begins to separate into floes. North of Kennedy Channel the ice stays intact in both images. I should say that the amount of motion after the breakup is a calibration result. Three parameters of the yield surface were chosen to match it.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{June 18}
+\begin{canvas}
+\im{4}{10.5}{height=77mm}{jun18_sim.jpg}
+\im{56}{10.5}{height=77mm}{jun18_sat.jpg}
+\lab{5}{11.5}{Simulation}
+\lab{57}{11.5}{Sentinel-2}
+\tx{110.5}{14}{45}{%
+  Eight days after the breakup.\\[4mm]
+  Floes stay in Kane Basin and move with the tide.\\[4mm]
+  The satellite shows finer fragments than the model.}
+\end{canvas}
+\note{%
+\textbf{[0:35]} June 18, the end of the run. The ice has been fragmented for eight days. Most of it stays in Kane Basin, where the tide moves it back and forth. Only some floes leave through Smith Sound. The overall pattern is similar in the two images. But the satellite shows much finer fragmentation than the model can resolve.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Timing}
+\begin{canvas}
+\im{7}{9.5}{width=146mm}{fig_timing.pdf}
+\tx{7}{84.5}{146}{\small Forcing on June 10 is not exceptional; \hl{strength falls from 245 to 144 kPa.}}
+\end{canvas}
+\note{%
+\textbf{[1:10]} This is the main result. These are averages over the Kennedy Channel region. The top panel is the drag stress from the wind and from the ocean current. The middle panel is the mean strength of the ice. The bottom panel is the fraction of material that has fractured.
+
+Before June 10 the forcing is already strong, for four days, and the ice does not move. The forcing on June 10 is strong, but it is not exceptional. What changes is the strength: it falls from 245 to 144 kilopascals. The red band is the transition. It takes less than five hours, and the fractured fraction goes from three to sixteen percent. So in the model, the date of the breakup is set by the slow thermal weakening of the ice, and not by one particular storm. After the breakup the current drag drops, because the ice now moves with the water.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Sensitivity}
+\begin{canvas}
+\tx{9}{16}{70}{\large\hd{Resolution}\\[3mm]
+  {\renewcommand{\arraystretch}{1.5}\begin{tabular}{@{}rl@{}}
+  \toprule
+  Points & Breakup\\
+  \midrule
+  82 million & yes\\
+  21 million & yes\\
+  5 million & yes\\
+  1 million & \hl{no}\\
+  \bottomrule
+  \end{tabular}}\\[3mm] \normalsize Same parameters in all runs.}
+\tx{84}{16}{72}{\large\hd{Constant strength}\\[3mm]
+  {\renewcommand{\arraystretch}{1.5}\begin{tabular}{@{}ll@{}}
+  \toprule
+  Strength of & Result\\
+  \midrule
+  June 6 & \hl{never breaks}\\
+  June 10 & \hl{breaks in the first hours}\\
+  \bottomrule
+  \end{tabular}}\\[6mm]
+  \normalsize The thermal history is needed to obtain the date.}
+\end{canvas}
+\note{%
+\textbf{[0:45]} Two checks. The first is resolution. We repeated the run with 21 million, 5 million and 1 million points. With 21 and with 5 million points we get the same breakup with the same parameters. With 1 million points the main breakup does not occur, unless the parameters are changed. The second check: we removed the thermal model and used a constant strength. With the strength of June 6, the ice never breaks. With the strength of June 10, it breaks in the first hours of the run. A constant strength gives only these two outcomes. So the thermal history is needed to obtain the date.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{2025 and 2026}
+\begin{canvas}
+\im{4}{12}{height=74mm}{2025-06-13.png}
+\im{68.5}{12}{height=74mm}{2026-06-13.png}
+\lab{5}{13}{June 13, 2025}
+\lab{69.5}{13}{June 13, 2026}
+\tx{133.5}{15}{24}{\small No strong wind.\\[4mm] Surface warming.\\[4mm] \hl{Model:\\ fracture does not occur.}}
+\end{canvas}
+\note{%
+\textbf{[0:50]} I would like to be open about what does not work yet. These are images from June 13 of 2025 and of 2026. In both years the ice fractured around this date. And in both cases there was no strong wind. What we do see is the ocean forcing, and a rise of the surface temperature at the time of the fracture. When we simulate these two years, fracture does not occur in the model: the forces are not enough to break the ice. In reality they obviously were enough. So something is missing, in the model or in its inputs. I mention this as an open question, and I would be glad to hear your ideas.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}[plain]
+%% speech-title: Before rafting, May 25, 2026 (full-screen image)
+\begin{canvas}
+\im{0}{0}{width=160mm,height=90mm}{rafting_before_2026-05-25.png}
+\node[anchor=north west,fill=white,fill opacity=0.88,text opacity=1,inner sep=2.2pt,font=\small] at (2.5,2.5)
+  {\textbf{May 25, 2026}\ \ {\color{midgrey}Sentinel-2}};
+\end{canvas}
+\note{%
+\textbf{[0:25]} Here is one process that the model does not have. This is an area of the strait on May 25, 2026. The ice is consolidated, and nothing is moving.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}[plain]
+%% speech-title: After rafting, May 29, 2026 (full-screen image)
+\begin{canvas}
+\im{0}{0}{width=160mm,height=90mm}{rafting_after_2026-05-29.png}
+\node[anchor=north west,fill=white,fill opacity=0.88,text opacity=1,inner sep=2.2pt,font=\small] at (2.5,2.5)
+  {\textbf{May 29, 2026}\ \ rafting\ \ {\color{midgrey}Sentinel-2}};
+\end{canvas}
+\note{%
+\textbf{[0:35]} This is the same area four days later. The ice on the left has broken up and has been pushed against the ice on the right. In the middle of the frame the sheets have slid over each other: this is rafting. The area of the ice decreases and its thickness increases, and this happens out of the plane. Our model is two-dimensional. It can record that the surface density has increased, but it has no mechanics for rafting itself.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Limitations}
+\begin{canvas}
+\tx{12}{19}{140}{\large
+  \hd{Rafting and ridging}\quad only as a change of surface density\\[8mm]
+  \hd{Granular phase}\quad no dilatancy, one friction angle\\[8mm]
+  \hd{No healing}\quad the ice breaks but does not refreeze\\[8mm]
+  \hd{Ocean forcing}\quad 1/12$^\circ$ product in a narrow channel\\[8mm]
+  \hd{Calibration}\quad several parameters, one event}
+\end{canvas}
+\note{%
+\textbf{[0:55]} So what is missing? Rafting and ridging, as we just saw: thickening appears only as a change of surface density. The granular phase is simple. It has no dilatancy and a single friction angle. Several talks at this meeting address exactly these questions, and I hope to learn from them. There is no healing: the ice can break, but it cannot refreeze, so the model cannot form a new arch. The ocean forcing is an eight-kilometre product in a narrow channel. And several parameters were calibrated on a single event.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}{Conclusion}
+\begin{canvas}
+\im{109}{10.5}{height=77mm}{jun10_sim.jpg}
+\tx{8}{14}{95}{\large
+  The material point method follows sea ice from a solid sheet, through fracture, to drifting floes, within one framework. The measured dependence of ice strength on temperature is part of the fracture model.\\[4mm]
+  For June 2024 the model reproduces the date of the breakup and the pattern of the cracks, and \hl{the date is set by thermal weakening.}\\[4mm]
+  The breakups of 2025 and 2026 are not reproduced yet. Rafting, dilatancy and healing are not represented.}
+\tx{8}{83}{96}{\sm{Code: github.com/igorg520b/iceMPM\_v5}}
+\end{canvas}
+\note{%
+\textbf{[0:40]} To conclude. The material point method follows the ice from a solid sheet, through fracture, to drifting floes, in one framework. The measured strength of ice, and its dependence on temperature, is part of the fracture model. For June 2024, the model reproduces the date of the breakup and the pattern of the cracks, and the date is set by thermal weakening. The breakups of 2025 and 2026 are not reproduced yet, and processes such as rafting, dilatancy and healing are not represented. The code is available on GitHub.
+}
+\end{frame}
+
+% ======================================================================
+\begin{frame}[plain]
+%% speech-title: Thank you
+\begin{canvas}
+\im{102.2}{0}{height=90mm}{jun18_sat.jpg}
+\tx{9}{30}{86}{\fontsize{26}{30}\selectfont\bfseries\color{navy}Thank you}
+\tx{9}{50}{86}{\large Igor Gribanov, Takuji Waseda\\[1.5mm]
+  \normalsize Graduate School of Frontier Sciences\\ The University of Tokyo}
+\tx{9}{76}{86}{\small\color{midgrey}Code: github.com/igorg520b/iceMPM\_v5}
+\end{canvas}
+\note{%
+\textbf{[0:10]} Thank you. I will be glad to take questions.
+}
+\end{frame}
+
+% ======================================================================
+% Backup slides
+% ======================================================================
+\begin{frame}{Strength Field}
+\begin{canvas}
+\im{4}{10.5}{height=77mm}{strength_June6.pdf}
+\im{56.5}{10.5}{height=77mm}{strength_June10.pdf}
+\lab{5}{11.5}{June 6}
+\lab{57.5}{11.5}{June 10}
+\tx{111}{14}{44}{Depth-averaged flexural strength at each material point.\\[4mm] Thick ice in the north stays stronger.}
+\end{canvas}
+\note{%
+\textbf{[backup]} The depth-averaged flexural strength at the start of the run and on the day of the breakup. The colour scale is the same in both panels. The ice is thicker in the north, so it warms more slowly and stays stronger.
+}
+\end{frame}
+
+\begin{frame}{Stress Maps}
+\begin{canvas}
+\im{4}{10.5}{height=77mm}{fig_P.pdf}
+\im{56.5}{10.5}{height=77mm}{fig_Q.pdf}
+\lab{5}{11.5}{Pressure}
+\lab{57.5}{11.5}{Deviatoric stress}
+\tx{111}{14}{44}{June 10, 2024, 00:00 UTC.\\[4mm] The highest stress is in the intact sheet and at crack tips.\\[4mm] Detached fragments are nearly stress-free.}
+\end{canvas}
+\note{%
+\textbf{[backup]} Pressure and deviatoric stress at the start of the breakup. The intact, landfast part of the sheet carries the highest stress, with concentrations at the crack tips. Fragments that have already broken off are almost free of stress.
+}
+\end{frame}
+
+\begin{frame}{Stress States}
+\begin{canvas}
+\im{5}{11}{height=76mm}{f01152_a.pdf}
+\tx{101}{15}{53}{Stress state of every point, June 10, 2024.\\[4mm]
+  Red: fracture envelope.\\ Dashed: yield surface.\\[4mm]
+  Both are drawn for the median strength; each point has its own.}
+\end{canvas}
+\note{%
+\textbf{[backup]} The distribution of pressure and deviatoric stress over all points at the start of the breakup, on a logarithmic colour scale. The red line is the fracture envelope and the dashed line is the yield surface, both drawn for the median strength. Each point has its own envelope.
+}
+\end{frame}
+
+\begin{frame}{Ridging and Dispersal}
+\begin{canvas}
+\im{6}{16}{width=148mm}{fig01_Jp_representation.pdf}
+\tx{9}{68}{142}{The plastic part of the deformation, $J_{\mathrm p}$, records the change of ice area:\\[1.5mm] opening and dispersal (a), intact ice (b), compaction into rubble (c).}
+\end{canvas}
+\note{%
+\textbf{[backup]} The model is two-dimensional, but the ice is not area-preserving. The plastic part of the deformation records how the area covered by a point has changed. When it grows, the ice disperses and leads open. When it shrinks, the ice piles up into rubble, and the surface density increases.
+}
+\end{frame}
+
+% ======================================================================
+% Appendix: formulations from the paper (not shown in the talk)
+% ======================================================================
+\newcommand{\eqs}[1]{\tx{9}{13}{142}{\small\setlength{\abovedisplayskip}{2.2mm}\setlength{\belowdisplayskip}{2.2mm}\setlength{\abovedisplayshortskip}{1mm}\setlength{\belowdisplayshortskip}{2.2mm}#1}}
+\newcommand{\apnote}{\note{%
+\textbf{[backup]} Appendix slide: formulation from the paper.
+}}
+
+\begin{frame}{Appendix: Thermal Model}
+\begin{canvas}
+\eqs{One-dimensional conduction in each ice column of thickness $H$, with $z$ measured downward:
+\[ \frac{\partial T}{\partial t} = \kappa_{\text{ice}}\frac{\partial^2 T}{\partial z^2},\qquad T(0,t) = T_{\text s}(t),\qquad T(H,t) = T_{\text b} = -1.8^\circ\text{C} \]
+Linear profile plus three sine modes:
+\[ T(z,t) = T_{\text s}(t) + \big(T_{\text b} - T_{\text s}(t)\big)\frac{z}{H} + \sum_{n=1}^{3} A_n(t)\sin\!\left(\frac{n\pi z}{H}\right) \]
+\[ \frac{\mathrm d A_n}{\mathrm d t} = -\frac{A_n}{\tau_n} - b_n\,\dot T_{\text s}(t), \qquad b_n = \frac{2}{n\pi}, \qquad \tau_n = \frac{H^2}{\kappa_{\text{ice}}\,\pi^2 n^2} \]
+Exact update over one forcing interval $\Delta t_{\text{th}}$ (three hours), with $\dot T_{\text s}$ constant:
+\[ A_n(t_0+\Delta t_{\text{th}}) = \Big(A_n(t_0) + \dot T_{\text s}\,b_n\,\tau_n\Big)\,e^{-\Delta t_{\text{th}}/\tau_n} - \dot T_{\text s}\,b_n\,\tau_n \]}
+\end{canvas}
+\apnote
+\end{frame}
+
+\begin{frame}{Appendix: Motion and Deformation}
+\begin{canvas}
+\eqs{Momentum, integrated over the thickness $h$; $\mathbf b$ is the wind and ocean drag acceleration:
+\[ \rho_{\text{ice}} h \frac{\mathrm D\mathbf v}{\mathrm D t} = \nabla \cdot (h\boldsymbol\sigma) + \rho_{\text{ice}} h\, \mathbf b \]
+Mass conservation and deformation gradient:
+\[ \frac{\mathrm Dh}{\mathrm D t} + h\,\nabla \cdot \mathbf v = 0, \qquad \frac{\mathrm D\mathbf F}{\mathrm D t} = \nabla\mathbf v\,\mathbf F, \qquad \mathbf F = \mathbf F_{\text e}\mathbf F_{\text p} \]
+Irreversible change of area, and the densest state reached so far:
+\[ J_{\text p} = \det(\mathbf F_{\text p}), \qquad J_{\text p}^{\min,\,n+1} = \min\big(J_{\text p}^{\min,\,n},\, J_{\text p}\big), \qquad J_{\text p}^{\min}\big|_{t=0} = 1 \]
+Discrete update of the deformation gradient at each point:
+\[ \mathbf F_{n+1} = (\mathbf I + \Delta t\,\nabla\mathbf v)\,\mathbf F_n \]}
+\end{canvas}
+\apnote
+\end{frame}
+
+\begin{frame}{Appendix: Stress}
+\begin{canvas}
+\eqs{Neo-Hookean Cauchy stress, with $J = \det(\mathbf F_{\text e})$ and $D = 2$:
+\[ \boldsymbol\sigma(\mathbf F_{\text e}) = \mu J^{-\frac{2}{D}-1}\,\mathrm{dev}(\mathbf F_{\text e}\mathbf F_{\text e}^{T}) + \frac{\kappa}{2}\left(J - J^{-1}\right)\mathbf I \]
+Pressure and deviatoric stress:
+\[ p(\mathbf F_{\text e}) = -\frac{\kappa}{2}\left(J^2-1\right), \qquad q(\mathbf F_{\text e}) = \sqrt{\frac{6-D}{2}}\;\mu J^{-\frac2D}\left\lVert\mathrm{dev}(\mathbf F_{\text e}\mathbf F_{\text e}^{T})\right\rVert \]
+Elastic strains stay near 0.1\,\%, so the response is practically linear elastic.\\[2mm]
+$E = 0.5$ GPa,\quad $\nu = 0.3$,\quad $\mu = 0.192$ GPa,\quad $\kappa = 0.417$ GPa.}
+\end{canvas}
+\apnote
+\end{frame}
+
+\begin{frame}{Appendix: Fracture Envelope}
+\begin{canvas}
+\eqs{Piecewise-linear envelope for intact ice:
+\[ q_{\text{frac}}(p) =
+\begin{cases}
+\dfrac{q_{\text{shear}}}{p_{\text{tensile}}}\,(p + p_{\text{tensile}}), & -p_{\text{tensile}} \le p \le 0, \\[6pt]
+q_{\text{shear}}, & 0 < p \le p_{\text{compressive}}
+\end{cases} \]
+Limits scale with the local depth-averaged flexural strength:
+\[ q_{\text{shear}} = k_{\text s}\,\bar\sigma_{\text f}, \qquad p_{\text{tensile}} = k_{\text t}\,\bar\sigma_{\text f}, \qquad p_{\text{compressive}} = k_{\text c}\,\bar\sigma_{\text f} \]
+The point fractures when $q_{\text{tr}} > q_{\text{frac}}(p_{\text{tr}})$, or when $p_{\text{tr}}$ leaves $[-p_{\text{tensile}},\, p_{\text{compressive}}]$.\\[2mm]
+$k_{\text s} = 0.53$,\quad $k_{\text t} = 0.41$,\quad $k_{\text c} = 2.0$.\\[2mm]
+Size-effect check (Dempsey et al., 1999): $\sigma_n^{\text t}(L) = \Sigma\big/\sqrt{1+L/B}$,\ \ $\Sigma = 0.59$ MPa,\ \ $B = 0.37$ m.}
+\end{canvas}
+\apnote
+\end{frame}
+
+\begin{frame}{Appendix: Yield Surface}
+\begin{canvas}
+\eqs{Fractured material: a Drucker--Prager segment up to a crossover, then a constant segment:
+\[ q_{\text{yield}}(p; c_f) =
+\begin{cases}
+(p - p_{\text{th}})\tan\varphi, & p_{\text{th}} \le p \le p_{\text{cross}}(c_f), \\[2pt]
+q_{\text{cross}}(c_f), & p > p_{\text{cross}}(c_f)
+\end{cases} \]
+\[ q_{\text{cross}}(c_f) = c_f\,q_{\text{shear}}, \qquad p_{\text{cross}}(c_f) = p_{\text{th}} + \frac{q_{\text{cross}}(c_f)}{\tan\varphi}, \qquad p_{\text{crush}}(c_f) = c_f\,k_{\text{cr}}\,\bar\sigma_{\text f} \]
+Softening with accumulated plastic shear strain:
+\[ c_f(\gamma_{\text p}) = c_f^{\text{res}} + (c_f^{0}-c_f^{\text{res}})\exp(-\gamma_{\text p}/\gamma^{*}), \qquad \gamma_{\text p}^{\,n+1} = \gamma_{\text p}^{\,n} + \frac{q_{\text{tr}} - q_{\text{new}}}{2\mu} \]
+$\varphi = 57^\circ$,\quad $p_{\text{th}} = -1$ kPa,\quad $c_f^{0} = 0.9$,\quad $c_f^{\text{res}} = 0.3$,\quad $\gamma^{*} = 0.16$,\quad $k_{\text{cr}} = 1.0$.}
+\end{canvas}
+\apnote
+\end{frame}
+
+\begin{frame}{Appendix: Admissible Stress}
+\begin{canvas}
+\tx{9}{14}{142}{\small Conditions are checked in order for the trial state $(p_{\text{tr}}, q_{\text{tr}})$ of a fractured point; the first one satisfied applies.\\[4mm]
+{\renewcommand{\arraystretch}{1.55}\begin{tabular}{@{}clp{50mm}cc@{}}
+\toprule
+Case & Condition & Interpretation & $p$ & $q$\\
+\midrule
+1 & $p_{\text{tr}} < p_{\text{th}}$ & tension & 0 & 0\\
+2 & $p_{\text{tr}} > 0$ and $J_{\text p} > J_{\text p}^{\min}$ & dispersed material, no resistance & 0 & 0\\
+3 & $q_{\text{tr}} \le q_{\text{yield}}(p_{\text{tr}}; c_f)$ & inside the yield surface & unchanged & unchanged\\
+4 & $p_{\text{tr}} \le p_{\text{crush}}$ & sheds excess shear stress & unchanged & $q_{\text{yield}}(p_{\text{tr}})$\\
+5 & $p_{\text{tr}} > p_{\text{crush}}$ & pressure capped; compaction & $p_{\text{crush}}$ & $q_{\text{yield}}(p_{\text{crush}})$\\
+\bottomrule
+\end{tabular}}}
+\end{canvas}
+\apnote
+\end{frame}
+
+\begin{frame}{Appendix: Return Mapping}
+\begin{canvas}
+\eqs{Elastic deformation gradient recovered from the admissible $(p_{\text{new}}, q_{\text{new}})$:
+\[ \tilde J^{2} = 1 - \frac{2p_{\text{new}}}{\kappa}, \qquad \mathbf F_{\text e} = \mathbf U\,\boldsymbol\Sigma\,\mathbf V^{T}, \qquad \lambda_i = \sigma_i^2, \qquad m = \tfrac12(\lambda_1+\lambda_2), \quad d = \tfrac12(\lambda_1-\lambda_2) \]
+Radial return in deviatoric space:
+\[ \tilde d = \frac{q_{\text{new}}}{q_{\text{tr}}}\,d \ \ (q_{\text{tr}} > 0), \qquad \tilde d = 0 \ \ (q_{\text{tr}} = 0), \qquad \tilde m = \sqrt{\tilde J^{2} + \tilde d^{\,2}} \]
+\[ \tilde{\boldsymbol\Sigma} = \begin{bmatrix} \sqrt{\tilde m + \tilde d} & 0 \\ 0 & \sqrt{\tilde m - \tilde d} \end{bmatrix}, \qquad \tilde{\mathbf F}_{\text e} = \mathbf U\,\tilde{\boldsymbol\Sigma}\,\mathbf V^{T}, \qquad \tilde{\mathbf F}_{\text p} = \tilde{\mathbf F}_{\text e}^{-1}\mathbf F \]
+The total deformation gradient $\mathbf F$ is unchanged; only its elastic and plastic parts are rebalanced.}
+\end{canvas}
+\apnote
+\end{frame}
+
+\begin{frame}{Appendix: Drag and Contact}
+\begin{canvas}
+\eqs{Quadratic drag, applied on the grid as an acceleration; $h$ is the local mean thickness:
+\[ \boldsymbol\tau = \rho_{\text f}\bar C_{\text f}\lvert\mathbf v_{\text r}\rvert\mathbf v_{\text r}, \qquad \mathbf a_{\text d} = C_{\text f}\lvert\mathbf v_{\text r}\rvert\mathbf v_{\text r}, \qquad C_{\text f} = \bar C_{\text f}\,\frac{\rho_{\text f}}{\rho_{\text{ice}}\,h} \]
+$\bar C_{\text{wind}} = 1.4\times10^{-3}$,\quad $\bar C_{\text{water}} = 5.0\times10^{-3}$.\\[3mm]
+Two velocity fields on the grid, intact (0) and fractured (1), with Coulomb contact, $\mu_{\text c} = 0.3$:
+\[ \hat{\mathbf n} = -\frac{\nabla(m_0 - m_1)}{\lVert\nabla(m_0-m_1)\rVert}, \qquad \mathbf v_{\text{cm}} = \frac{m_0\mathbf v_0 + m_1\mathbf v_1}{m_0+m_1} \]
+\[ \tilde{\mathbf v}_0 =
+\begin{cases}
+\mathbf v_{\text{cm}}, & \lVert\Delta\mathbf v_{\text t}\rVert \le \mu_{\text c}\,\Delta v_{\text n} \quad \text{(stick)}\\[4pt]
+\mathbf v_0 - \Delta v_{\text n}\hat{\mathbf n} - \mu_{\text c}\,\Delta v_{\text n}\,\dfrac{\Delta\mathbf v_{\text t}}{\lVert\Delta\mathbf v_{\text t}\rVert}, & \text{otherwise} \quad \text{(slip)}
+\end{cases} \]}
+\end{canvas}
+\apnote
+\end{frame}
+
+\newcommand{\ptab}[1]{{\fontsize{9}{10.8}\selectfont\renewcommand{\arraystretch}{1.4}\begin{tabular}{@{}l@{\hspace{2.5mm}}c@{\hspace{2.5mm}}l@{}}#1\end{tabular}}}
+
+\begin{frame}{Appendix: Parameters}
+\begin{canvas}
+\tx{5}{13}{78}{\ptab{
+\toprule
+\textbf{Parameter} & & \textbf{Value}\\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Domain and numerics}}\\
+Simulated area & & $631 \times 645$ km\\
+MPM grid resolution & & $12654 \times 12927$\\
+Grid cell size & & 49.86 m\\
+Average initial points per cell & & 5\\
+Initial number of points & & 82 million\\
+Time step & $\Delta t$ & 0.0484 s\\
+Total simulated time & & 12.5 days\\
+\addlinespace
+\multicolumn{3}{@{}l}{\textit{Thermal model}}\\
+Bulk ice salinity & $S$ & 6 ppt\\
+Thermal diffusivity of ice & $\kappa_{\text{ice}}$ & $1.1\times10^{-6}$ m$^2$\,s$^{-1}$\\
+\bottomrule}}
+\tx{87}{13}{70}{\ptab{
+\toprule
+\textbf{Parameter} & & \textbf{Value}\\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Material properties}}\\
+Sea ice thickness & $h_0$ & $0.8$--$3.0$ m\\
+Ice density & $\rho_{\text{ice}}$ & 920 kg/m$^3$\\
+Water density & $\rho_{\text{water}}$ & 1030 kg/m$^3$\\
+Air density & $\rho_{\text{air}}$ & 1.2 kg/m$^3$\\
+Young's modulus & $E$ & 0.5 GPa\\
+Poisson ratio & $\nu$ & 0.3\\
+Shear modulus & $\mu$ & 0.192 GPa\\
+Bulk modulus & $\kappa$ & 0.417 GPa\\
+\addlinespace
+\multicolumn{3}{@{}l}{\textit{Drag coefficients}}\\
+Water drag coefficient & $\bar C_{\text{water}}$ & $5.0\times10^{-3}$\\
+Wind drag coefficient & $\bar C_{\text{wind}}$ & $1.4\times10^{-3}$\\
+\bottomrule}}
+\end{canvas}
+\apnote
+\end{frame}
+
+\begin{frame}{Appendix: Strength Parameters}
+\begin{canvas}
+\tx{9}{12.5}{140}{{\fontsize{9.5}{11.5}\selectfont\renewcommand{\arraystretch}{1.3}\begin{tabular}{@{}l@{\hspace{8mm}}c@{\hspace{8mm}}l@{}}
+\toprule
+\textbf{Parameter} & \textbf{Notation} & \textbf{Value}\\
+\midrule
+Shear strength factor, fracture envelope$^\dagger$ & $k_{\text s}$ & 0.53\\
+Tensile strength factor, fracture envelope$^\dagger$ & $k_{\text t}$ & 0.41\\
+Compressive strength factor, fracture envelope & $k_{\text c}$ & 2.0\\
+Compressive yield (crush) strength factor & $k_{\text{cr}}$ & 1.0\\
+Coulomb friction coefficient & $\mu_{\text c}$ & 0.3\\
+Drucker--Prager friction angle$^\dagger$ & $\varphi$ & $57^\circ$\\
+Drucker--Prager threshold pressure$^\dagger$ & $p_{\text{th}}$ & $-1$ kPa\\
+Cohesion-softening state, fresh crack & $c_f^{0}$ & 0.9\\
+Cohesion-softening state, residual$^\dagger$ & $c_f^{\text{res}}$ & 0.3\\
+Softening strain scale$^\dagger$ & $\gamma^{*}$ & 0.16\\
+\bottomrule
+\end{tabular}}}
+\tx{9}{83}{140}{\sm{$^\dagger$ Calibrated against the observed breakup timing or the post-breakup satellite imagery.}}
+\end{canvas}
+\apnote
+\end{frame}
+
+\begin{frame}{Appendix: Computation}
+\begin{canvas}
+\tx{12}{18}{136}{\large
+  \hd{82 million points}\quad four NVIDIA A100 GPUs\\[2mm]
+  \normalsize The complete hindcast takes roughly 5 days of wall-clock time.\\[1mm]
+  Each GPU allocates 19 GB for the point and grid data.\\[1mm]
+  On a single GPU the same simulation requires 35 GB.\\[8mm]
+  \large\hd{21 million points}\quad a single RTX 4090\\[2mm]
+  \normalsize 9 GB allocated.\\[8mm]
+  Computations were performed on the Wisteria supercomputer, The University of Tokyo.\\[1mm]
+  The code is written in C++ and CUDA:\\[1mm]
+  \hd{https://github.com/igorg520b/iceMPM\_v5}}
+\end{canvas}
+\apnote
+\end{frame}
+
+\end{document}

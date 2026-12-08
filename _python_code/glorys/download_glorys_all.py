@@ -10,8 +10,8 @@ import kane_basin_projection as kbp  # noqa: E402
 LAT_MIN, LAT_MAX = kbp.LAT_MIN, kbp.LAT_MAX
 LON_MIN, LON_MAX = kbp.LON_MIN, kbp.LON_MAX
 
-START_DATETIME = "2025-05-01T00:00:00"
-END_DATETIME = "2025-06-30T00:00:00"
+START_DATETIME = "2026-05-01T00:00:00"
+END_DATETIME = "2026-06-30T00:00:00"
 
 SURFACE_DEPTH = 0.49402499198913574  # shallowest model level, used as "surface" (matches download_glorys.py)
 

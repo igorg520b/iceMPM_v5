@@ -12,6 +12,8 @@
 #include <cstring>
 #include <queue>
 #include <cmath>
+#include <ctime>
+#include <limits>
 
 // Helper includes
 #include <png.h>
@@ -831,6 +833,126 @@ void DataPreparer::GenerateTempWindCache(const std::string& tempCacheFile,
 
     LOGR("GenerateTempWindCache: {} {}/{} frames to {} and {}",
          aborted ? "aborted, wrote" : "wrote", framesWritten, numFrames, tempCacheFile, windCacheFile);
+}
+
+DataPreparer::RegionForcingExportResult DataPreparer::ExportRegionForcingCSV(
+    const std::string& csvPath, const std::function<bool(int,int)>& progressFn)
+{
+    const int gx = hsd.prms.GridXTotal;
+    const int gy = hsd.prms.GridYTotal;
+    const int numFrames = hsd.windInterp.GetCARRA1NumFrames();
+    if (numFrames <= 0)
+        throw std::runtime_error("ExportRegionForcingCSV: no CARRA1 data loaded");
+
+    // Region = AnalysisRegionMask cells that are modelled water, i.e. every non-land cell is taken to be ice
+    std::vector<std::pair<int,int>> cells;
+    for (int i = 0; i < gx; ++i) {
+        for (int j = 0; j < gy; ++j) {
+            const size_t idx = (size_t)j + (size_t)i * gy;
+            if (hsd.analysis_mask_buffer[idx] && hsd.landmask_buffer[idx] == SimParams::ModelledAreaIndicator)
+                cells.push_back({i, j});
+        }
+    }
+    if (cells.empty())
+        throw std::runtime_error("ExportRegionForcingCSV: AnalysisRegionMask contains no non-land cells");
+    const double nCells = (double)cells.size();
+
+    // Outside the GLO12 time axis there is no current data, so those frames are written as nan
+    const int numCurrentFrames = hsd.currentInterp.GetGLO12NumFrames();
+    const bool haveCurrent = numCurrentFrames > 0;
+    const long long currentT0 = haveCurrent ? hsd.currentInterp.GetGLO12Timestamp(0) : 0;
+    const long long currentT1 = haveCurrent ? hsd.currentInterp.GetGLO12Timestamp(numCurrentFrames - 1) : -1;
+
+    std::ofstream out(csvPath);
+    if (!out)
+        throw std::runtime_error("ExportRegionForcingCSV: cannot open " + csvPath + " for writing");
+    out << "frame,epoch_utc,datetime_utc,temperature_mean_C,wind_speed_mean,current_speed_mean,"
+           "wind_drag_mean,current_drag_mean\n";
+
+    // Same quadratic drag law as kernels.cu with the ice at rest; drag is the magnitude of the mean stress (Pa)
+    const double windDragCoeff = hsd.prms.windDragNormalized * SimParams::rho_air;
+    const double currentDragCoeff = hsd.prms.waterDragNormalized * SimParams::rho_water;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+
+    // Fields are rendered straight from the source files, so neither HDF5 cache is read or required
+    std::vector<float> windVx, windVy, windTemp;
+    std::vector<float> curVx0, curVy0, curVx1, curVy1, curThickness;
+
+    RegionForcingExportResult result;
+    result.regionCells = cells.size();
+
+    for (int frameIdx = 0; frameIdx < numFrames; ++frameIdx) {
+        if (progressFn && !progressFn(frameIdx, numFrames)) break;
+
+        const long long ts = hsd.windInterp.GetCARRA1Timestamp(frameIdx);
+        hsd.windInterp.RenderTempAndWindFrameUncached(frameIdx, windVx, windVy, windTemp);
+
+        // Linear blend of the two bracketing GLO12 frames, as CurrentInterpolator::ProcessGLO12 does
+        const bool currentCovered = haveCurrent && ts >= currentT0 && ts <= currentT1;
+        double currentAlpha = 0.0;
+        if (currentCovered) {
+            int lo = 0, hi = std::max(0, numCurrentFrames - 2);
+            while (lo < hi) {
+                const int mid = (lo + hi + 1) / 2;
+                if (hsd.currentInterp.GetGLO12Timestamp(mid) <= ts) lo = mid; else hi = mid - 1;
+            }
+            const long long t0 = hsd.currentInterp.GetGLO12Timestamp(lo);
+            hsd.currentInterp.RenderCurrentFrameUncached(lo, curVx0, curVy0, curThickness);
+            if (ts > t0) {
+                const long long t1 = hsd.currentInterp.GetGLO12Timestamp(lo + 1);
+                currentAlpha = std::min(1.0, (double)(ts - t0) / (double)(t1 - t0));
+                hsd.currentInterp.RenderCurrentFrameUncached(lo + 1, curVx1, curVy1, curThickness);
+            }
+        }
+
+        double tempSum = 0.0;
+        double windSpeedSum = 0.0, windTauX = 0.0, windTauY = 0.0;
+        double currentSpeedSum = 0.0, currentTauX = 0.0, currentTauY = 0.0;
+        for (const auto& [i, j] : cells) {
+            const size_t idx = (size_t)i * gy + j;
+            tempSum += (double)windTemp[idx] - 273.15;
+
+            const double wx = windVx[idx], wy = windVy[idx];
+            const double windSpeed = std::sqrt(wx*wx + wy*wy);
+            windSpeedSum += windSpeed;
+            windTauX += windSpeed * wx;
+            windTauY += windSpeed * wy;
+
+            if (currentCovered) {
+                double cx = curVx0[idx], cy = curVy0[idx];
+                if (currentAlpha > 0.0) {
+                    cx = cx * (1.0 - currentAlpha) + curVx1[idx] * currentAlpha;
+                    cy = cy * (1.0 - currentAlpha) + curVy1[idx] * currentAlpha;
+                }
+                const double currentSpeed = std::sqrt(cx*cx + cy*cy);
+                currentSpeedSum += currentSpeed;
+                currentTauX += currentSpeed * cx;
+                currentTauY += currentSpeed * cy;
+            }
+        }
+
+        std::time_t tt = (std::time_t)ts;
+        std::tm tmUtc;
+        gmtime_r(&tt, &tmUtc);
+        char timeBuf[32];
+        std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M", &tmUtc);
+
+        const double windDragMean = windDragCoeff * std::sqrt(windTauX*windTauX + windTauY*windTauY) / nCells;
+        out << frameIdx << "," << ts << "," << timeBuf << ","
+            << (tempSum / nCells) << "," << (windSpeedSum / nCells) << ","
+            << (currentCovered ? currentSpeedSum / nCells : nan) << ","
+            << windDragMean << ","
+            << (currentCovered ? currentDragCoeff * std::sqrt(currentTauX*currentTauX + currentTauY*currentTauY) / nCells : nan)
+            << "\n";
+
+        ++result.framesWritten;
+        if (!currentCovered) ++result.framesWithoutCurrent;
+    }
+    out.close();
+
+    LOGR("ExportRegionForcingCSV: wrote {} of {} frames ({} without current data) over {} cells to {}",
+         result.framesWritten, numFrames, result.framesWithoutCurrent, cells.size(), csvPath);
+    return result;
 }
 
 

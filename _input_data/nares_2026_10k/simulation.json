@@ -10,9 +10,9 @@
 "PreSimulationStartDate": "2026-05-01",
 "SimulationEndDate": "2026-05-31",
 
-"SimulationEndTime": 518400,
+"SimulationEndTime": 1000000,
 
-"CARRA1Data": ["/home/s2/Projects-CUDA/_netcdf_2026/carra1_202605.nc"],
+"CARRA1Data": ["/home/s2/Projects-CUDA/_netcdf_2026/carra1_202605.nc", "/home/s2/Projects-CUDA/_netcdf_2026/carra1_202606.nc"],
 "GLO12Data": "/home/s2/Projects-CUDA/_netcdf_2026/glo12v4_kane_basin_currents.nc",
 "GLO12Tides": "/home/s2/Projects-CUDA/_netcdf_2026/glo12v4_kane_basin_tidal_currents.nc",
 "GLO12ThicknessData": "/home/s2/Projects-CUDA/_netcdf_2026/glo12v4_kane_basin_ice_thickness.nc",

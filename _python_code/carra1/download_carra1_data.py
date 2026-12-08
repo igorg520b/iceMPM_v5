@@ -21,9 +21,8 @@ TIMES = [
 # single day list applied to every month in the request, so months with
 # different day counts (or a partial final month like June here) are
 # downloaded as separate requests.
-YEAR = "2025"
+YEAR = "2021"
 MONTHLY_DAY_RANGES = {
-    "05": range(1, 32),   # full May
     "06": range(1, 31),   # June
 }
 

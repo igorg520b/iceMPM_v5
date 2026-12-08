@@ -45,7 +45,7 @@ private Q_SLOTS:
     void precompute_temp_wind_cache_triggered();
     void precompute_current_cache_triggered();
     void generate_all_cache_triggered();
-    void export_temperature_time_series_triggered();
+    void export_region_forcing_csv_triggered();
     void thermal_spinup_triggered();
     void comboboxIndexChanged_visualizations(int index);
     void comboboxIndexChanged_hedgehog(int index);

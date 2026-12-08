@@ -83,12 +83,6 @@ public:
     void RenderTempAndWindFrameUncached(int globalFrameIdx, std::vector<float>& out_vx,
                                          std::vector<float>& out_vy, std::vector<float>& out_temp);
 
-    // Finds the CARRA1 cell nearest (lat_deg, lon_deg) and writes a CSV time
-    // series of its raw 'skt' surface temperature (Celsius), one row per
-    // loaded frame. Reads directly from the source netCDF file(s), bypassing
-    // the sim grid and HDF5 cache -- works even before PrepareGridAndPoints.
-    void ExportTemperatureTimeSeries(double lat_deg, double lon_deg, const std::string& csvPath);
-
     // Resolves [t_start, t_end] (Unix epoch seconds) to the [firstIdx, lastIdx]
     // CARRA1 frame range. Throws unless both endpoints exactly match real frame timestamps.
     std::pair<int, int> GetFrameRangeForTimeSpan(long long t_start, long long t_end) const;

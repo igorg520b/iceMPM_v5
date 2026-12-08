@@ -273,8 +273,8 @@ void MainWindow::createMenuBar()
     connect(generateAllCacheAction, &QAction::triggered, this, &MainWindow::generate_all_cache_triggered);
 
     toolsMenu->addSeparator();
-    QAction *exportTempSeriesAction = toolsMenu->addAction("&Export Temperature Time Series...");
-    connect(exportTempSeriesAction, &QAction::triggered, this, &MainWindow::export_temperature_time_series_triggered);
+    QAction *exportRegionCsvAction = toolsMenu->addAction("&Export Region Forcing CSV...");
+    connect(exportRegionCsvAction, &QAction::triggered, this, &MainWindow::export_region_forcing_csv_triggered);
 
     toolsMenu->addSeparator();
     QAction *thermalSpinupAction = toolsMenu->addAction("Run &Thermal Spin-Up...");
@@ -589,50 +589,57 @@ void MainWindow::generate_all_cache_triggered()
     if (statusBar()) statusBar()->showMessage("Generate All Cache: finished", 5000);
 }
 
-void MainWindow::export_temperature_time_series_triggered()
+void MainWindow::export_region_forcing_csv_triggered()
 {
     if (hsd.windInterp.GetCARRA1NumFrames() <= 0) {
         QMessageBox::warning(this, "No CARRA1 Data",
-            "Load a project with CARRA1 temperature data before exporting a time series.");
+            "Load a project with CARRA1 data before exporting region averages.");
+        return;
+    }
+    if (!std::any_of(hsd.analysis_mask_buffer.begin(), hsd.analysis_mask_buffer.end(),
+                     [](uint8_t v) { return v != 0; })) {
+        QMessageBox::warning(this, "No Analysis Region Mask",
+            "No AnalysisRegionMask cells are loaded. Set \"AnalysisRegionMask\" in the config and reload it.");
         return;
     }
 
-    QDialog dialog(this);
-    dialog.setWindowTitle("Export Temperature Time Series");
-    QFormLayout *form = new QFormLayout(&dialog);
-
-    QDoubleSpinBox *latSpin = new QDoubleSpinBox(&dialog);
-    latSpin->setRange(-90.0, 90.0);
-    latSpin->setDecimals(4);
-    latSpin->setValue(80.0);
-    form->addRow("Latitude:", latSpin);
-
-    QDoubleSpinBox *lonSpin = new QDoubleSpinBox(&dialog);
-    lonSpin->setRange(-180.0, 180.0);
-    lonSpin->setDecimals(4);
-    lonSpin->setValue(-69.0);
-    form->addRow("Longitude:", lonSpin);
-
-    QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    form->addRow(buttons);
-
-    if (dialog.exec() != QDialog::Accepted) return;
-
-    double lat = latSpin->value();
-    double lon = lonSpin->value();
-
-    QString defaultName = QString("carra1_temp_%1_%2.csv")
-                               .arg(lat, 0, 'f', 4).arg(lon, 0, 'f', 4);
-    QString csvPath = QFileDialog::getSaveFileName(this, "Export Temperature Time Series", defaultName, "CSV Files (*.csv)");
+    const QString defaultPath = QString::fromStdString(
+        (std::filesystem::path(hsd.dirs.ProjectDirectory()) / "region_forcing.csv").string());
+    const QString csvPath = QFileDialog::getSaveFileName(this, "Export Region Forcing CSV", defaultPath, "CSV Files (*.csv)");
     if (csvPath.isEmpty()) return;
 
-    hsd.windInterp.ExportTemperatureTimeSeries(lat, lon, csvPath.toStdString());
+    const int numFrames = hsd.windInterp.GetCARRA1NumFrames();
 
-    if (statusBar()) {
-        statusBar()->showMessage(QString("Exported temperature time series to %1").arg(csvPath), 5000);
+    // Disable the window before creating the dialog so its Abort button stays enabled
+    // (same ordering as precompute_temp_wind_cache_triggered).
+    setEnabled(false);
+    QProgressDialog progress("Exporting region forcing CSV...", "Abort", 0, numFrames, this);
+    progress.setWindowModality(Qt::WindowModal);
+    QCoreApplication::processEvents();
+
+    DataPreparer preparer(hsd);
+    DataPreparer::RegionForcingExportResult result;
+    try {
+        result = preparer.ExportRegionForcingCSV(csvPath.toStdString(),
+            [&](int frameIdx, int total) {
+                progress.setValue(frameIdx);
+                progress.setLabelText(QString("Frame %1/%2...").arg(frameIdx + 1).arg(total));
+                QCoreApplication::processEvents();
+                return !progress.wasCanceled();
+            });
+    } catch (const std::exception& e) {
+        qFatal("%s", e.what());
     }
+
+    progress.setValue(numFrames);
+    setEnabled(true);
+
+    QString summary = QString("Exported %1/%2 frames over %3 cells to %4")
+                          .arg(result.framesWritten).arg(numFrames).arg(result.regionCells).arg(csvPath);
+    if (result.framesWithoutCurrent > 0)
+        summary += QString(" (%1 frames outside GLO12 coverage: current columns are nan)").arg(result.framesWithoutCurrent);
+    if (statusBar()) statusBar()->showMessage(summary, 10000);
+    QMessageBox::information(this, "Export Complete", summary);
 }
 
 void MainWindow::CaptureSpinupFrame(VisOpt::Type visOpt, const QString &outDir, long long frameNumber)
